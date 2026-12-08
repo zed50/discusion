@@ -1,0 +1,6 @@
+.env
+**/.env
+node_modules/
+client/build/
+client/dist/
+backend/uploads/
