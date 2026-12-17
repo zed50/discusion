@@ -1,4 +1,4 @@
-```javascript
+
 const path = require('path');
 
 // Load environment variables before importing other modules.
@@ -220,4 +220,3 @@ server.listen(PORT, '0.0.0.0', () => {
     console.log('Environment variables: Loaded');
     console.log('JWT authentication: Configured');
 });
-```
