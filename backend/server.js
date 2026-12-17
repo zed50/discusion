@@ -1,12 +1,11 @@
-
-
+```javascript
 const path = require('path');
 
+// Load environment variables before importing other modules.
 require('dotenv').config({
     path: path.join(__dirname, '.env')
 });
 
-// Import required packages.
 const express = require('express');
 const cors = require('cors');
 const http = require('http');
@@ -41,7 +40,7 @@ const notificationRoutes = require('./routes/notification');
 const app = express();
 const server = http.createServer(app);
 
-// Configure Socket.IO for real-time communication.
+// Configure Socket.IO.
 const io = new Server(server, {
     cors: {
         origin: process.env.CLIENT_URL || '*',
@@ -63,7 +62,6 @@ io.use((socket, next) => {
     }
 
     try {
-        // Verify the user's JWT token.
         const payload = jwt.verify(token, SECRET_KEY);
 
         socket.userId = Number(payload.id);
@@ -75,13 +73,12 @@ io.use((socket, next) => {
             return next(new Error('Invalid user identity'));
         }
 
-        // Retrieve the user's current account and group information.
         const sql = [
             'SELECT u.id, u.role, u.approval_status,',
             'u.token_version, u.group_id,',
             'g.is_available AS group_available',
             'FROM users AS u',
-            'LEFT JOIN groups AS g ON g.id = u.group_id',
+           'LEFT JOIN groups AS g ON g.id = u.group_id',
             'WHERE u.id = ?'
         ].join(' ');
 
@@ -121,7 +118,6 @@ io.use((socket, next) => {
                 return next(new Error('Account access has been revoked'));
             }
 
-            // Store authenticated user information on the socket.
             socket.userRole = user.role;
 
             socket.groupId =
@@ -131,7 +127,6 @@ io.use((socket, next) => {
 
             return next();
         });
-
     } catch (error) {
         return next(new Error('Authentication failed or token expired'));
     }
@@ -139,9 +134,9 @@ io.use((socket, next) => {
 
 // Handle authenticated Socket.IO connections.
 io.on('connection', (socket) => {
-    // Join the user's private room.
     const userRoom = 'user_' + socket.userId;
 
+    // Join the user's private room.
     socket.join(userRoom);
 
     // Join the user's group room when group membership exists.
@@ -154,7 +149,6 @@ io.on('connection', (socket) => {
         ' joined room ' + userRoom
     );
 
-    // Handle socket disconnection.
     socket.on('disconnect', () => {
         console.log(
             '[Socket] User ' + socket.userId + ' disconnected'
@@ -226,3 +220,4 @@ server.listen(PORT, '0.0.0.0', () => {
     console.log('Environment variables: Loaded');
     console.log('JWT authentication: Configured');
 });
+```
