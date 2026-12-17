@@ -1,12 +1,20 @@
+
 const mysql = require('mysql2');
 const bcrypt = require('bcrypt');
 
+// Create MySQL connection pool for TiDB Cloud
 const pool = mysql.createPool({
-    host: process.env.DB_HOST || 'mysql',
+    host: process.env.DB_HOST || 'localhost',
     user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD !== undefined ? process.env.DB_PASSWORD : '',
+    password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'discussion_platform',
-    port: Number(process.env.DB_PORT) || 3306,
+    port: Number(process.env.DB_PORT) || 4000,
+
+    // Enable secure TLS connection for TiDB Cloud
+    ssl: {
+        minVersion: 'TLSv1.2'
+    },
+
     waitForConnections: true,
     connectionLimit: 15,
     queueLimit: 0,
@@ -14,15 +22,16 @@ const pool = mysql.createPool({
     keepAliveInitialDelay: 10000
 });
 
-// Run idempotent schema initialization
+// Initialize database schema and required tables
 pool.getConnection((err, connection) => {
     if (err) {
         console.error('Database connection failed:', err.message);
         return;
     }
-    console.log('Connected to MySQL database pool!');
 
-    // 1. Create chat_messages table if not exists
+    console.log('Connected to TiDB/MySQL database pool!');
+
+    // Create chat_messages table if it does not exist
     const createChatTable = `
         CREATE TABLE IF NOT EXISTS chat_messages (
             id BIGINT NOT NULL AUTO_INCREMENT,
@@ -44,7 +53,7 @@ pool.getConnection((err, connection) => {
             console.error('Notice on chat_messages table check:', tblErr.message);
         }
 
-        // 2. Add columns to users table safely
+        // Add missing columns to users table
         const userColumns = [
             { name: 'full_name', spec: 'VARCHAR(100) NULL' },
             { name: 'bio', spec: 'VARCHAR(300) NULL' },
@@ -60,23 +69,34 @@ pool.getConnection((err, connection) => {
         ];
 
         userColumns.forEach(({ name, spec }) => {
-            connection.query(`ALTER TABLE users ADD COLUMN ${name} ${spec}`, (colErr) => {
-                // Ignore 1060 (duplicate column)
-            });
+            connection.query(
+                `ALTER TABLE users ADD COLUMN ${name} ${spec}`,
+                (colErr) => {
+                    if (colErr && colErr.errno !== 1060) {
+                        console.error(`Could not add users.${name}:`, colErr.message);
+                    }
+                }
+            );
         });
 
-        // 3. Add columns to chat_messages table safely
+        // Add missing columns to chat_messages table
         const chatColumns = [
             { name: 'is_read', spec: 'TINYINT(1) NOT NULL DEFAULT 0' },
             { name: 'read_at', spec: 'TIMESTAMP NULL DEFAULT NULL' }
         ];
 
         chatColumns.forEach(({ name, spec }) => {
-            connection.query(`ALTER TABLE chat_messages ADD COLUMN ${name} ${spec}`, (colErr) => {
-                // Ignore 1060 (duplicate column)
-            });
+            connection.query(
+                `ALTER TABLE chat_messages ADD COLUMN ${name} ${spec}`,
+                (colErr) => {
+                    if (colErr && colErr.errno !== 1060) {
+                        console.error(`Could not add chat_messages.${name}:`, colErr.message);
+                    }
+                }
+            );
         });
 
+        // Create activity_logs table
         connection.query(`
             CREATE TABLE IF NOT EXISTS activity_logs (
                 id BIGINT NOT NULL AUTO_INCREMENT,
@@ -90,9 +110,12 @@ pool.getConnection((err, connection) => {
                 INDEX idx_activity_user_id (user_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
         `, (activityErr) => {
-            if (activityErr) console.error('Notice on activity_logs table check:', activityErr.message);
+            if (activityErr) {
+                console.error('Notice on activity_logs table check:', activityErr.message);
+            }
         });
 
+        // Create permanent_user_blocks table
         connection.query(`
             CREATE TABLE IF NOT EXISTS permanent_user_blocks (
                 id BIGINT NOT NULL AUTO_INCREMENT,
@@ -108,22 +131,38 @@ pool.getConnection((err, connection) => {
                 INDEX idx_permanent_user_blocked_by (blocked_by)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
         `, (blockErr) => {
-            if (blockErr) console.error('Notice on permanent_user_blocks table check:', blockErr.message);
+            if (blockErr) {
+                console.error('Notice on permanent_user_blocks table check:', blockErr.message);
+            }
         });
 
+        // Set default roles for users without a role
         connection.query(
             "UPDATE users SET role = 'USER' WHERE role IS NULL OR role = ''",
-            () => {}
-        );
-        connection.query(
-            "UPDATE users SET approval_status = 'APPROVED' WHERE approval_status IS NULL OR approval_status = ''",
-            () => {}
+            (updateErr) => {
+                if (updateErr) {
+                    console.error('User role update failed:', updateErr.message);
+                }
+            }
         );
 
+        // Set default approval status for users
+        connection.query(
+            "UPDATE users SET approval_status = 'APPROVED' WHERE approval_status IS NULL OR approval_status = ''",
+            (updateErr) => {
+                if (updateErr) {
+                    console.error('User approval status update failed:', updateErr.message);
+                }
+            }
+        );
+
+        // Create or update the Super Admin account if configured
         const bootstrapEmail = process.env.SUPER_ADMIN_EMAIL;
         const bootstrapPassword = process.env.SUPER_ADMIN_PASSWORD;
+
         if (bootstrapEmail) {
             const normalizedEmail = bootstrapEmail.trim().toLowerCase();
+
             connection.query(
                 'SELECT id, role FROM users WHERE email = ?',
                 [normalizedEmail],
@@ -132,40 +171,61 @@ pool.getConnection((err, connection) => {
                         console.error('Failed to check Super Admin account:', superErr.message);
                         return;
                     }
+
                     if (superUsers.length) {
                         const account = superUsers[0];
-                        let sql = "UPDATE users SET role = 'SUPER_ADMIN', approval_status = 'APPROVED' WHERE id = ?";
+
+                        let sql = `
+                            UPDATE users
+                            SET role = 'SUPER_ADMIN',
+                                approval_status = 'APPROVED'
+                            WHERE id = ?
+                        `;
+
                         let params = [account.id];
+
                         if (account.role !== 'SUPER_ADMIN' && bootstrapPassword) {
                             try {
                                 const hash = await bcrypt.hash(bootstrapPassword, 12);
-                                sql = "UPDATE users SET role = 'SUPER_ADMIN', approval_status = 'APPROVED', password = ? WHERE id = ?";
+
+                                sql = `
+                                    UPDATE users
+                                    SET role = 'SUPER_ADMIN',
+                                        approval_status = 'APPROVED',
+                                        password = ?
+                                    WHERE id = ?
+                                `;
+
                                 params = [hash, account.id];
                             } catch (bootstrapError) {
                                 console.error('Failed to hash Super Admin password:', bootstrapError.message);
                                 return;
                             }
                         }
-                        connection.query(
-                            sql,
-                            params,
-                            (promoteError) => {
-                                if (promoteError) {
-                                    console.error('Failed to promote Super Admin account:', promoteError.message);
-                                }
+
+                        connection.query(sql, params, (promoteError) => {
+                            if (promoteError) {
+                                console.error('Failed to promote Super Admin account:', promoteError.message);
+                            } else {
+                                console.log('Super Admin account verified.');
                             }
-                        );
+                        });
+
                         return;
                     }
+
                     if (!bootstrapPassword) {
                         console.error('SUPER_ADMIN_PASSWORD is required to create a new Super Admin account.');
                         return;
                     }
+
                     try {
                         const hash = await bcrypt.hash(bootstrapPassword, 12);
+
                         connection.query(
-                            `INSERT INTO users (username, full_name, email, password, role, approval_status)
-                             VALUES (?, ?, ?, ?, 'SUPER_ADMIN', 'APPROVED')`,
+                            `INSERT INTO users
+                            (username, full_name, email, password, role, approval_status)
+                            VALUES (?, ?, ?, ?, 'SUPER_ADMIN', 'APPROVED')`,
                             [
                                 'superadmin',
                                 'Super Administrator',
@@ -175,6 +235,8 @@ pool.getConnection((err, connection) => {
                             (createError) => {
                                 if (createError) {
                                     console.error('Failed to create Super Admin account:', createError.message);
+                                } else {
+                                    console.log('Super Admin account created successfully.');
                                 }
                             }
                         );
@@ -184,9 +246,11 @@ pool.getConnection((err, connection) => {
                 }
             );
         }
-
-        connection.release();
     });
+
+    // Release the database connection after initialization queries are submitted
+    connection.release();
 });
 
+// Export the connection pool for use in routes
 module.exports = pool;
