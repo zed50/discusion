@@ -1,4 +1,6 @@
+
 import { authenticatedFetch } from "./authenticatedFetch";
+import { apiUrl } from "./apiConfig";
 
 const BASE_URL = "/api/ai";
 
@@ -22,7 +24,7 @@ function authHeaders(token) {
 }
 
 export const getAIAssistance = async ({ title, description, token }) => {
-    return readResponse(await authenticatedFetch(`${BASE_URL}/assist`, {
+    return readResponse(await authenticatedFetch(apiUrl(`${BASE_URL}/assist`), {
         method: "POST",
         headers: authHeaders(token),
         body: JSON.stringify({ title, description }),
@@ -30,7 +32,7 @@ export const getAIAssistance = async ({ title, description, token }) => {
 };
 
 export const improveQuestion = async ({ title, description, token }) => {
-    return readResponse(await authenticatedFetch(`${BASE_URL}/improve-question`, {
+    return readResponse(await authenticatedFetch(apiUrl(`${BASE_URL}/improve-question`), {
         method: "POST",
         headers: authHeaders(token),
         body: JSON.stringify({ title, description }),

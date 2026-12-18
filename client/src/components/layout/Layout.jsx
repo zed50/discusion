@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import { io } from "socket.io-client";
+import { API_BASE_URL } from "../../api/apiConfig";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import Icon from "./Icon";
 import PopularTopics from "../topic/PopularTopics";
@@ -139,7 +140,7 @@ export default function Layout({ children, user, onLogout }) {
 
     useEffect(() => {
         if (!user?.token) return undefined;
-        const socket = io({
+        const socket = io(API_BASE_URL, {
             auth: { token: user.token },
             transports: ["websocket", "polling"]
         });
@@ -336,3 +337,4 @@ export default function Layout({ children, user, onLogout }) {
         </div>
     );
 }
+

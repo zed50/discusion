@@ -1,13 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+﻿import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { io } from "socket.io-client";
+import { API_BASE_URL } from "../../api/apiConfig";
 import { getConversations, getChatMembers, getMessages, sendMessage } from "../../api/chatAPI";
 import { getUserProfile } from "../../api/userAPI";
 import { formatRelativeTime } from "../../utils/helpers";
 import Icon from "../layout/Icon";
 import { useLanguage } from "../../i18n/LanguageContext";
 
-const SOCKET_SERVER_URL = "";
+const SOCKET_SERVER_URL = API_BASE_URL;
 
 function formatMessageTime(value, language) {
     if (!value) return "";
@@ -812,3 +813,4 @@ export default function ChatPage({ user }) {
         </div>
     );
 }
+

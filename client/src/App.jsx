@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+﻿import React, { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { io } from "socket.io-client";
+import { API_BASE_URL } from "./api/apiConfig";
 import "./App.css";
 import { getAuthenticatedSession, logoutUser } from "./api/authAPI";
 import Layout from "./components/layout/Layout";
@@ -92,7 +93,7 @@ function AppRoutes() {
 
     useEffect(() => {
         if (!user?.token) return undefined;
-        const socket = io({
+        const socket = io(API_BASE_URL, {
             auth: { token: user.token },
             transports: ["websocket", "polling"],
             forceNew: true
@@ -161,3 +162,4 @@ export default function App() {
         </BrowserRouter>
     );
 }
+
