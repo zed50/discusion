@@ -1,6 +1,7 @@
 import { authenticatedFetch } from "./authenticatedFetch";
+import { apiUrl } from "./apiConfig";
 
-const API_URL = "/api/admin";
+const API_URL = apiUrl("/api/admin");
 
 async function request(path, token, options = {}) {
     const response = await authenticatedFetch(`${API_URL}${path}`, {

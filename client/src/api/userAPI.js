@@ -1,6 +1,7 @@
 import { authenticatedFetch } from "./authenticatedFetch";
+import { apiUrl } from "./apiConfig";
 
-const BASE_URL = "/api/users";
+const BASE_URL = apiUrl("/api/users");
 
 async function readResponse(response) {
     const data = await response.json();
