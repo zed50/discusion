@@ -1,0 +1,116 @@
+﻿
+@'
+import { apiUrl } from "./apiConfig";
+
+export async function authenticatedFetch(url, options = {}, token) {
+    const headers = { ...(options.headers || {}) };
+    let activeToken = token;
+
+    if (!activeToken && typeof localStorage !== "undefined") {
+        try {
+            const savedUser = JSON.parse(localStorage.getItem("user") || "null");
+            activeToken = savedUser?.token || localStorage.getItem("token");
+        } catch (error) {
+            console.error("Could not read the saved authentication session:", error);
+        }
+    }
+
+    if (activeToken) {
+        const authorizationKey = Object.keys(headers).find(
+            (key) => key.toLowerCase() === "authorization"
+        );
+        headers[authorizationKey || "Authorization"] = `Bearer ${activeToken}`;
+    }
+
+    // Redirect relative API requests to the Render backend.
+    const targetUrl = typeof url === "string" && url.startsWith("/")
+        ? apiUrl(url)
+        : url;
+
+    const response = await fetch(targetUrl, { ...options, headers });
+
+    if ((response.status === 401 || response.status === 403) && typeof window !== "undefined") {
+        let message = "";
+
+        try {
+            const clone = response.clone();
+            const data = await clone.json();
+            message = typeof data?.error === "string" ? data.error : "";
+        } catch (error) {
+            console.error("Could not read the authentication error response:", error);
+        }
+
+        window.dispatchEvent(new CustomEvent("discussion:session-expired", {
+            detail: {
+                restricted: response.status === 403,
+                message
+            }
+        }));
+    }
+
+    return response;
+}
+'@ | Set-Content -Path .\src\api\authenticatedFetch.js -Encoding utf8
+
+@'
+import { authenticatedFetch } from "./authenticatedFetch";
+
+const API_URL = "/api/auth";
+
+// Register
+export async function register(user) {
+    const response = await authenticatedFetch(`${API_URL}/register`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify(user)
+    });
+
+    return response.json();
+}
+
+// Login
+export async function loginUser(userData) {
+    const response = await authenticatedFetch(`${API_URL}/login`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify(userData)
+    });
+
+    return response.json();
+}
+
+// Logout
+export async function logoutUser(token) {
+    const response = await authenticatedFetch(`${API_URL}/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        keepalive: true
+    }, token);
+
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error(data.error || "Could not end the session.");
+    }
+
+    return data;
+}
+
+// Verify authenticated session
+export async function getAuthenticatedSession(token) {
+    const response = await authenticatedFetch(`${API_URL}/session`, {}, token);
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error(data.error || "Could not verify the signed-in session.");
+    }
+
+    return data;
+}
+'@ | Set-Content -Path .\src\api\authAPI.js -Encoding utf8
+
+Write-Host "Both API files have been updated."

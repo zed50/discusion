@@ -1,3 +1,4 @@
+
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const express = require('express');
@@ -34,6 +35,7 @@ const resetData = () => {
 };
 
 resetData();
+
 require.cache[dbPath] = {
     id: dbPath,
     filename: dbPath,
@@ -99,22 +101,33 @@ require.cache[dbPath] = {
         }
     }
 };
+
 require.cache[authPath] = {
     id: authPath,
     filename: authPath,
     loaded: true,
     exports: (req, res, next) => {
+        const role = req.get('x-test-role');
+
+        req.user = {
+            id: 3,
+            role,
+            groupId: 1
+        };
         req.userId = 3;
-        req.userRole = req.get('x-test-role');
+        req.userRole = role;
         req.userGroupId = 1;
+
         next();
     }
 };
+
 delete require.cache[routePath];
 const adminRoutes = require('./admin');
 
 test('Admin and Super Admin permanently block users and cannot target administrator accounts', async (t) => {
     resetData();
+
     const app = express();
     app.use('/admin', adminRoutes);
     app.set('io', {
@@ -126,10 +139,13 @@ test('Admin and Super Admin permanently block users and cannot target administra
         }
     });
     app.use((error, req, res, next) => res.status(500).json({ error: 'Request failed.' }));
+
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
+
     t.after(async () => {
         await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+
         for (const [path, original] of [
             [dbPath, originalModules.db],
             [authPath, originalModules.auth],
@@ -163,12 +179,18 @@ test('Admin and Super Admin permanently block users and cannot target administra
     const superAdminResponse = await blockUser(22, 'SUPER_ADMIN');
     assert.equal(superAdminResponse.status, 200);
     assert.equal(blocks[1].blocked_by_role, 'SUPER_ADMIN');
+
     await new Promise((resolve) => setTimeout(resolve, 120));
-    assert.deepEqual(socketEvents, [['user_21', 'account:blocked'], ['user_22', 'account:blocked']]);
+
+    assert.deepEqual(socketEvents, [
+        ['user_21', 'account:blocked'],
+        ['user_22', 'account:blocked']
+    ]);
     assert.deepEqual(disconnectedRooms, ['user_21', 'user_22']);
 
     const adminTargetResponse = await blockUser(23, 'SUPER_ADMIN');
     assert.equal(adminTargetResponse.status, 403);
+
     const unauthorizedResponse = await blockUser(23, 'USER');
     assert.equal(unauthorizedResponse.status, 403);
     assert.equal(users.some((user) => user.id === 23), true);
@@ -177,23 +199,29 @@ test('Admin and Super Admin permanently block users and cannot target administra
 test('permanent block and audit record roll back together when activity logging fails', async () => {
     resetData();
     failActivityInsert = true;
+
     const app = express();
     app.use('/admin', adminRoutes);
     app.use((error, req, res, next) => res.status(500).json({ error: 'Request failed.' }));
+
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
+
     try {
         const response = await fetch(`http://127.0.0.1:${server.address().port}/admin/users/21/block`, {
             method: 'POST',
             headers: { 'x-test-role': 'ADMIN' }
         });
+
         assert.equal(response.status, 500);
         assert.equal(users.some((user) => user.id === 21), true);
         assert.equal(blocks.length, 0);
         assert.equal(activityLogs.length, 0);
     } finally {
         await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+
         failActivityInsert = false;
+
         for (const [path, original] of [
             [dbPath, originalModules.db],
             [authPath, originalModules.auth],

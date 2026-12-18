@@ -1,3 +1,4 @@
+
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const express = require('express');
@@ -11,6 +12,7 @@ const originalModules = {
     auth: require.cache[authPath],
     routes: require.cache[routePath]
 };
+
 let users;
 let activityLogs;
 let transactionSnapshot;
@@ -32,6 +34,7 @@ const resetData = () => {
 };
 
 resetData();
+
 require.cache[dbPath] = {
     id: dbPath,
     filename: dbPath,
@@ -39,6 +42,7 @@ require.cache[dbPath] = {
     exports: {
         getConnection(callback) {
             connectionCount += 1;
+
             callback(null, {
                 beginTransaction(callback) {
                     transactionSnapshot = {
@@ -65,57 +69,81 @@ require.cache[dbPath] = {
                         callback(null, users.filter((user) => user.id === Number(params[0])));
                         return;
                     }
+
                     if (sql === "DELETE FROM users WHERE id = ? AND role = 'USER' AND approval_status = 'REJECTED'") {
                         const index = users.findIndex((user) =>
-                            user.id === Number(params[0]) && user.role === 'USER' && user.approval_status === 'REJECTED'
+                            user.id === Number(params[0]) &&
+                            user.role === 'USER' &&
+                            user.approval_status === 'REJECTED'
                         );
+
                         if (index === -1) {
                             callback(null, { affectedRows: 0 });
                             return;
                         }
+
                         users.splice(index, 1);
                         callback(null, { affectedRows: 1 });
                         return;
                     }
+
                     if (sql.includes('INSERT INTO activity_logs')) {
                         if (failLogInsert) {
                             callback(new Error('Activity log insert failed.'));
                             return;
                         }
+
                         activityLogs.push(params.slice());
                         callback(null, { affectedRows: 1 });
                         return;
                     }
+
                     callback(new Error(`Unexpected SQL query: ${sql}`));
                 }
             });
         }
     }
 };
+
 require.cache[authPath] = {
     id: authPath,
     filename: authPath,
     loaded: true,
     exports: (req, res, next) => {
+        const role = req.get('x-test-role');
+
+        req.user = {
+            id: 3,
+            role,
+            groupId: 1
+        };
         req.userId = 3;
-        req.userRole = req.get('x-test-role');
+        req.userRole = role;
         req.userGroupId = 1;
+
         next();
     }
 };
+
 delete require.cache[routePath];
 const adminRoutes = require('./admin');
 
 test('only Admins can permanently delete rejected users and the action is logged atomically', async (t) => {
     const app = express();
     app.use('/admin', adminRoutes);
+
     app.use((error, req, res, next) => {
         res.status(500).json({ error: 'Request failed.' });
     });
+
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
+
     t.after(async () => {
-        await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+        await new Promise((resolve, reject) =>
+            server.close((error) => error ? reject(error) : resolve())
+        );
+
         for (const [path, original] of [
             [dbPath, originalModules.db],
             [authPath, originalModules.auth],
@@ -127,6 +155,7 @@ test('only Admins can permanently delete rejected users and the action is logged
     });
 
     const endpoint = `http://127.0.0.1:${server.address().port}/admin/users`;
+
     const deleteUser = (id, role = 'ADMIN') => fetch(`${endpoint}/${id}`, {
         method: 'DELETE',
         headers: { 'x-test-role': role }
@@ -134,16 +163,23 @@ test('only Admins can permanently delete rejected users and the action is logged
 
     const deletedResponse = await deleteUser(21);
     assert.equal(deletedResponse.status, 200);
-    assert.deepEqual(await deletedResponse.json(), { message: 'Rejected user deleted successfully.' });
+    assert.deepEqual(await deletedResponse.json(), {
+        message: 'Rejected user deleted successfully.'
+    });
     assert.equal(users.some((user) => user.id === 21), false);
-    assert.deepEqual(activityLogs, [[3, '21', 1, 'ADMIN', '21', 'USER_DELETED', 'Deleted rejected user account rejected-user']]);
+    assert.deepEqual(activityLogs, [
+        [3, '21', 1, 'ADMIN', '21', 'USER_DELETED', 'Deleted rejected user account rejected-user']
+    ]);
 
     const missingResponse = await deleteUser(21);
     assert.equal(missingResponse.status, 404);
+
     const approvedResponse = await deleteUser(22);
     assert.equal(approvedResponse.status, 409);
+
     const adminAccountResponse = await deleteUser(23);
     assert.equal(adminAccountResponse.status, 409);
+
     const invalidResponse = await deleteUser('2147483648');
     assert.equal(invalidResponse.status, 400);
 
@@ -154,10 +190,12 @@ test('only Admins can permanently delete rejected users and the action is logged
     assert.equal(users.some((user) => user.id === 24), true);
 
     failLogInsert = true;
+
     const failedResponse = await deleteUser(25, 'SUPER_ADMIN');
     assert.equal(failedResponse.status, 500);
     assert.equal(users.some((user) => user.id === 25), true);
     assert.equal(activityLogs.some((log) => log[1] === '25'), false);
+
     failLogInsert = false;
 
     const superAdminResponse = await deleteUser(24, 'SUPER_ADMIN');

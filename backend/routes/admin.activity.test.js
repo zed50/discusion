@@ -1,3 +1,4 @@
+
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const express = require('express');
@@ -40,17 +41,27 @@ require.cache[dbPath] = {
         }
     }
 };
+
 require.cache[authPath] = {
     id: authPath,
     filename: authPath,
     loaded: true,
     exports: (req, res, next) => {
+        const role = req.get('x-test-role');
+
+        req.user = {
+            id: 1,
+            role,
+            groupId: 1
+        };
         req.userId = 1;
-        req.userRole = req.get('x-test-role');
+        req.userRole = role;
         req.userGroupId = 1;
+
         next();
     }
 };
+
 delete require.cache[routePath];
 const adminRoutes = require('./admin');
 
@@ -59,8 +70,10 @@ test('activity logs are group-scoped and deletion is Super Admin-only with valid
     app.use('/admin', adminRoutes);
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
+
     t.after(async () => {
         await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+
         for (const [path, original] of [
             [dbPath, originalModules.db],
             [authPath, originalModules.auth],
@@ -76,10 +89,12 @@ test('activity logs are group-scoped and deletion is Super Admin-only with valid
         method: 'DELETE',
         headers: { 'x-test-role': role }
     });
+
     const adminReadResponse = await fetch(endpoint, { headers: { 'x-test-role': 'ADMIN' } });
     assert.equal(adminReadResponse.status, 200);
     assert.equal(activityReadQueries[0].sql.includes('WHERE l.group_id = ?'), true);
     assert.equal(activityReadQueries[0].params[0], 1);
+
     const superAdminReadResponse = await fetch(endpoint, { headers: { 'x-test-role': 'SUPER_ADMIN' } });
     assert.equal(superAdminReadResponse.status, 200);
     assert.equal(activityReadQueries[1].sql.includes('WHERE l.group_id = ?'), false);
@@ -117,16 +132,19 @@ test('activity logs are group-scoped and deletion is Super Admin-only with valid
     const loggedErrors = [];
     const originalConsoleError = console.error;
     console.error = (...args) => loggedErrors.push(args);
+
     let serverErrorResponse;
     try {
         serverErrorResponse = await deleteLog('77');
     } finally {
         console.error = originalConsoleError;
     }
+
     assert.equal(serverErrorResponse.status, 500);
     assert.deepEqual(await serverErrorResponse.json(), { error: 'Unable to delete activity log.' });
     assert.equal(loggedErrors[0][0], 'Failed to delete activity log:');
     assert.deepEqual([...activityLogIds], ['42', '77']);
     assert.deepEqual(attemptedIds, ['9007199254740993', '9007199254740993', '77']);
+
     failDelete = false;
 });
