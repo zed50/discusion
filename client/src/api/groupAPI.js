@@ -1,10 +1,13 @@
-import { authenticatedFetch } from "./authenticatedFetch";
 
-const BASE_URL = "/api/groups";
+import { authenticatedFetch } from "./authenticatedFetch";
+import { apiUrl } from "./apiConfig";
+
+const BASE_URL = apiUrl("/api/groups");
 const LOAD_ERROR = "Unable to load groups. Please try again.";
 
 export async function getAvailableGroups() {
     let response;
+
     try {
         response = await authenticatedFetch(BASE_URL);
     } catch (error) {
@@ -13,6 +16,7 @@ export async function getAvailableGroups() {
     }
 
     const contentType = response.headers.get("content-type") || "";
+
     if (!contentType.toLowerCase().includes("application/json")) {
         console.error("Groups API returned a non-JSON response:", {
             status: response.status,
@@ -22,6 +26,7 @@ export async function getAvailableGroups() {
     }
 
     let data;
+
     try {
         data = await response.json();
     } catch (error) {
@@ -36,14 +41,19 @@ export async function getAvailableGroups() {
         });
         throw new Error(LOAD_ERROR);
     }
-    if (!data || !Array.isArray(data.groups) || !data.groups.every((group) => (
-        group
-        && Number.isInteger(Number(group.id))
-        && Number(group.id) > 0
-        && typeof group.name === "string"
-        && group.name.trim()
-    ))) {
-        console.error("Groups API returned an invalid group list.");
+
+    if (
+        !data ||
+        !Array.isArray(data.groups) ||
+        !data.groups.every((group) =>
+            group &&
+            Number.isInteger(Number(group.id)) &&
+            Number(group.id) > 0 &&
+            typeof group.name === "string" &&
+            group.name.trim()
+        )
+    ) {
+        console.error("Groups API returned an invalid group list:", data);
         throw new Error(LOAD_ERROR);
     }
 
