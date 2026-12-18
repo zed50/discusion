@@ -78,7 +78,7 @@ io.use((socket, next) => {
             'u.token_version, u.group_id,',
             'g.is_available AS group_available',
             'FROM users AS u',
-           'LEFT JOIN groups AS g ON g.id = u.group_id',
+           'LEFT JOIN `groups` AS g ON g.id = u.group_id',
             'WHERE u.id = ?'
         ].join(' ');
 
