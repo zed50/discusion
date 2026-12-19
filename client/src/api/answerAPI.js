@@ -1,21 +1,37 @@
+
+import { apiUrl } from "./apiConfig";
 import { authenticatedFetch } from "./authenticatedFetch";
 
-const BASE_URL = "/api/answers";
+const BASE_URL = apiUrl("/api/answers");
 
-// This one was already there
-export const fetchAnswers = async (questionId) => {
-    const response = await authenticatedFetch(`${BASE_URL}/${questionId}`);
+async function readResponse(response, defaultMessage) {
+    const contentType = response.headers.get("content-type") || "";
+
+    if (!contentType.includes("application/json")) {
+        throw new Error(`Expected JSON from answers API. HTTP ${response.status}`);
+    }
+
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Failed to load answers.");
+
+    if (!response.ok) {
+        throw new Error(data.error || defaultMessage);
+    }
+
     return data;
+}
+
+export const fetchAnswers = async (questionId) => {
+    const response = await authenticatedFetch(
+        `${BASE_URL}/${encodeURIComponent(questionId)}`
+    );
+
+    return readResponse(response, "Failed to load answers.");
 };
 
-// ADD THIS NEW FUNCTION BELOW:
 export const postAnswer = async (answerData, token) => {
-    let options = { method: "POST" };
+    const options = { method: "POST" };
 
     if (answerData instanceof FormData) {
-        // let fetch set the Content-Type including boundary
         options.body = answerData;
     } else {
         options.headers = {
@@ -26,7 +42,5 @@ export const postAnswer = async (answerData, token) => {
 
     const response = await authenticatedFetch(BASE_URL, options, token);
 
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Failed to post answer.");
-    return data;
+    return readResponse(response, "Failed to post answer.");
 };
